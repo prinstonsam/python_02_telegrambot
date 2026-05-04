@@ -1,0 +1,57 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  auth:
+    build: ./auth_service
+    env_file: ./auth_service/.env
+    environment:
+      SQLITE_PATH: /data/auth.db
+    volumes:
+      - auth_data:/data
+    ports:
+      - "8000:8000"
+
+  bot:
+    build: ./bot_service
+    env_file: ./bot_service/.env
+    command: ["python", "-m", "app.main", "bot"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: ./bot_service
+    env_file: ./bot_service/.env
+    command: ["celery", "-A", "app.infra.celery_app.celery_app", "worker", "--loglevel=info"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  auth_data:
